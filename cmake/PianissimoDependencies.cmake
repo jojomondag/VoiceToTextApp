@@ -134,21 +134,65 @@ set(VTT_TRANSCRIBE_RUNTIME_DIR "${vtt_transcribe_extracted}/runtimes/linux-x64/n
 # The tarball holds one 24 MB library behind two version symlinks. It is
 # staged under the single name the engine opens, so packages need no symlinks.
 set(vtt_ort_release "onnxruntime-linux-x64-1.28.0")
-vtt_speech_archive("${vtt_ort_release}.tgz" "${vtt_ort_release}"
-    "https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/${vtt_ort_release}.tgz"
-    "a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407"
-    "${VTT_SPEECH_HEADER_CACHE}/${vtt_ort_release}.tgz"
-    VTT_ONNX_RUNTIME_DIR
-    PATTERNS "${vtt_ort_release}/lib/libonnxruntime.so.1.28.0" "${vtt_ort_release}/ThirdPartyNotices.txt")
-if(EXISTS "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/lib/libonnxruntime.so.1.28.0")
-    file(RENAME "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/lib/libonnxruntime.so.1.28.0"
-        "${VTT_ONNX_RUNTIME_DIR}/libonnxruntime.so")
+set(vtt_ort_url "https://github.com/microsoft/onnxruntime/releases/download/v1.28.0/${vtt_ort_release}.tgz")
+set(vtt_ort_archive "${CMAKE_BINARY_DIR}/_deps/${vtt_ort_release}.tgz")
+# The release archive on GitHub is the first source. When it cannot be
+# fetched (and no copy is at hand), the same 1.28.0 library is taken from
+# Microsoft's NuGet package instead, pinned like every other download.
+set(vtt_ort_from_release ON)
+set(vtt_ort_archive_hash "a3e1b79d7bb1bf09696ce675f49e4064e6c81f6202b8225624fff0e93f8d6407")
+set(vtt_ort_at_hand OFF)
+foreach(vtt_ort_copy IN ITEMS "${vtt_ort_archive}" "${VTT_SPEECH_HEADER_CACHE}/${vtt_ort_release}.tgz")
+    if(EXISTS "${vtt_ort_copy}")
+        file(SHA256 "${vtt_ort_copy}" vtt_ort_copy_hash)
+        if(vtt_ort_copy_hash STREQUAL vtt_ort_archive_hash)
+            set(vtt_ort_at_hand ON)
+        endif()
+    endif()
+endforeach()
+if(NOT vtt_ort_at_hand)
+    file(DOWNLOAD "${vtt_ort_url}" "${vtt_ort_archive}" TLS_VERIFY ON STATUS vtt_ort_status)
+    list(GET vtt_ort_status 0 vtt_ort_code)
+    if(NOT vtt_ort_code EQUAL 0)
+        file(REMOVE "${vtt_ort_archive}")
+        set(vtt_ort_from_release OFF)
+        message(STATUS "ONNX Runtime release archive not available (${vtt_ort_status}); using the NuGet package")
+    endif()
 endif()
-if(EXISTS "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/ThirdPartyNotices.txt")
-    file(RENAME "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/ThirdPartyNotices.txt"
-        "${VTT_ONNX_RUNTIME_DIR}/ONNX-Runtime-ThirdPartyNotices.txt")
+if(vtt_ort_from_release)
+    vtt_speech_archive("${vtt_ort_release}.tgz" "${vtt_ort_release}"
+        "${vtt_ort_url}"
+        "${vtt_ort_archive_hash}"
+        "${VTT_SPEECH_HEADER_CACHE}/${vtt_ort_release}.tgz"
+        VTT_ONNX_RUNTIME_DIR
+        PATTERNS "${vtt_ort_release}/lib/libonnxruntime.so.1.28.0" "${vtt_ort_release}/ThirdPartyNotices.txt")
+    if(EXISTS "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/lib/libonnxruntime.so.1.28.0")
+        file(RENAME "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/lib/libonnxruntime.so.1.28.0"
+            "${VTT_ONNX_RUNTIME_DIR}/libonnxruntime.so")
+    endif()
+    if(EXISTS "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/ThirdPartyNotices.txt")
+        file(RENAME "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}/ThirdPartyNotices.txt"
+            "${VTT_ONNX_RUNTIME_DIR}/ONNX-Runtime-ThirdPartyNotices.txt")
+    endif()
+    file(REMOVE_RECURSE "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}")
+else()
+    set(vtt_ort_package "microsoft.ml.onnxruntime")
+    vtt_speech_archive("${vtt_ort_package}.1.28.0.nupkg" "${vtt_ort_package}-1.28.0"
+        "https://api.nuget.org/v3-flatcontainer/${vtt_ort_package}/1.28.0/${vtt_ort_package}.1.28.0.nupkg"
+        "769d1d3ea8ab6cd69f737c9dd4d4462aa4ad0ccfa106eaf506efc40d7bead5db"
+        "${vtt_nuget_cache}/${vtt_ort_package}/1.28.0/${vtt_ort_package}.1.28.0.nupkg"
+        VTT_ONNX_RUNTIME_DIR
+        PATTERNS "runtimes/linux-x64/native/libonnxruntime.so" "ThirdPartyNotices.txt")
+    if(EXISTS "${VTT_ONNX_RUNTIME_DIR}/runtimes/linux-x64/native/libonnxruntime.so")
+        file(RENAME "${VTT_ONNX_RUNTIME_DIR}/runtimes/linux-x64/native/libonnxruntime.so"
+            "${VTT_ONNX_RUNTIME_DIR}/libonnxruntime.so")
+    endif()
+    if(EXISTS "${VTT_ONNX_RUNTIME_DIR}/ThirdPartyNotices.txt")
+        file(RENAME "${VTT_ONNX_RUNTIME_DIR}/ThirdPartyNotices.txt"
+            "${VTT_ONNX_RUNTIME_DIR}/ONNX-Runtime-ThirdPartyNotices.txt")
+    endif()
+    file(REMOVE_RECURSE "${VTT_ONNX_RUNTIME_DIR}/runtimes")
 endif()
-file(REMOVE_RECURSE "${VTT_ONNX_RUNTIME_DIR}/${vtt_ort_release}")
 
 file(GLOB VTT_TRANSCRIBE_LIBS "${VTT_TRANSCRIBE_RUNTIME_DIR}/*.so")
 if(NOT EXISTS "${VTT_TRANSCRIBE_RUNTIME_DIR}/libtranscribe.so" OR NOT EXISTS "${VTT_ONNX_RUNTIME_DIR}/libonnxruntime.so")
