@@ -316,6 +316,27 @@ ConfigManager::ConfigManager() {
 #endif
 }
 
+// LM Studio is no longer a provider. A config that still names it goes to
+// internal Gemma when it pointed at LM Studio's local server (port 1234), and
+// to "hosted" when its endpoint is some other OpenAI-compatible API. The old
+// default endpoint is cleared wherever it is still stored.
+static bool migrate_llm_provider(AppConfig& config) {
+    const bool local_server =
+        config.llm_endpoint.find("127.0.0.1:1234") != std::string::npos ||
+        config.llm_endpoint.find("localhost:1234") != std::string::npos;
+    bool changed = false;
+    if (config.llm_provider == "lmstudio") {
+        config.llm_provider = (local_server || config.llm_endpoint.empty()) ? "internal" : "hosted";
+        changed = true;
+    }
+    if (local_server) {
+        config.llm_endpoint.clear();
+        if (config.llm_provider != "internal") config.llm_provider = "internal";
+        changed = true;
+    }
+    return changed;
+}
+
 bool ConfigManager::load(const std::string& path) {
     if (!path.empty()) {
         config_path_ = path;
@@ -343,6 +364,7 @@ bool ConfigManager::load(const std::string& path) {
 
         bool changed = migrate_speech_model(config_, j);
         changed |= repair_config_text(config_);
+        changed |= migrate_llm_provider(config_);
         changed |= migrate_ai_language_prompt(config_);
         changed |= normalize_profiles(config_);
         if (changed) {

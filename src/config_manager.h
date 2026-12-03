@@ -50,10 +50,12 @@ struct AppConfig {
 
     // Local LLM cleanup
     bool llm_cleanup_enabled = false;
-    std::string llm_provider = "lmstudio"; // "lmstudio", "internal"
-    std::string llm_endpoint = "http://127.0.0.1:1234/v1/chat/completions";
+    // "internal": Gemma run by the app. "hosted": an OpenAI-compatible API
+    // given by llm_endpoint and llm_model.
+    std::string llm_provider = "internal";
+    std::string llm_endpoint;
     std::string llm_model = "local-model";
-    // For a hosted OpenAI-compatible API (llm_provider "lmstudio" with its
+    // For a hosted OpenAI-compatible API (llm_provider "hosted" with its
     // endpoint and model): a file holding the API key, relative to the
     // directory of config.json. The key itself is never stored in config.json.
     std::string llm_api_key_file;
@@ -77,7 +79,7 @@ struct AppConfig {
         "coding model. Fix transcription mistakes, wrong words that clearly "
         "do not fit the context, punctuation, casing, grammar, and structure. "
         "Make the text clear, explicit, and easy for a coding model to act on. "
-        "Use coding-context corrections when obvious, for example LM Studio, "
+        "Use coding-context corrections when obvious, for example "
         "app.cpp, C++, CMake, PowerShell, JSON, API, endpoint, and config. "
         "Preserve the user's intent, language, tone, names, paths, commands, "
         "code identifiers, numbers, and technical terms. Do not add new "

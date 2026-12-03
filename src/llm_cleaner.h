@@ -12,7 +12,7 @@ struct LlmProfileDefinition {
 
 struct LlmCleanerConfig {
     bool enabled = false;
-    std::string endpoint = "http://127.0.0.1:1234/v1/chat/completions";
+    std::string endpoint;
     std::string model = "local-model";
     // Prompts and profiles are supplied from AppConfig when configured.
     std::string pre_prompt;

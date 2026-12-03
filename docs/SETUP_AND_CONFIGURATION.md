@@ -401,7 +401,7 @@ works on Windows too). The dictated text is then sent to that service.
 ```json
 {
   "llm_cleanup_enabled": true,
-  "llm_provider": "lmstudio",
+  "llm_provider": "hosted",
   "llm_endpoint": "https://api.deepseek.com/chat/completions",
   "llm_model": "deepseek-flash",
   "llm_api_key_file": "deepseek_api_key"
@@ -493,7 +493,7 @@ Common settings:
 | `paste_output_mode` | Active live mode: `recorded` (Rösttext), `clean` (Städa text), or `ai` (AI-språk). The selected mode transforms the current owned dictation and subsequent speech. Also chooses the optional manual insertion version. |
 | `dictation_debug_logging` | Local dictation/insertion JSONL diagnostics. Default `true`; set `false` and restart to disable. Contains dictated text. |
 | `llm_cleanup_enabled` | Enables LLM processing; choosing Städa text or AI-språk enables it automatically. |
-| `llm_provider` | `internal` for Gemma, or `lmstudio` for an external server. |
+| `llm_provider` | `internal` for Gemma (default), or `hosted` for an OpenAI-compatible API at `llm_endpoint`. |
 | `llm_endpoint` | OpenAI-compatible chat completions endpoint. |
 | `llm_model` | Model name sent to the LLM endpoint. |
 | `llm_start_command` | Linux: command that brings an external model up for History when it does not answer; exit 0 = it answers now. Default empty. |
@@ -561,21 +561,6 @@ Internal Gemma setup:
   "llm_provider": "internal",
   "llm_internal_model": "auto",
   "llm_internal_server_path": "llama-server.exe"
-}
-```
-
-External LM Studio setup:
-
-1. Start LM Studio and load a local chat model.
-2. Start the local server, usually on `http://127.0.0.1:1234`.
-3. In `config.json`, set:
-
-```json
-{
-  "llm_cleanup_enabled": true,
-  "llm_provider": "lmstudio",
-  "llm_endpoint": "http://127.0.0.1:1234/v1/chat/completions",
-  "llm_model": "local-model"
 }
 ```
 
