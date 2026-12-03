@@ -1,11 +1,13 @@
 #include "app.h"
 #include "app_icon.h"
 #include "hotkey_manager.h"
+#include "log.h"
 #include "process_priority.h"
 
 #include <QApplication>
 #include <QMessageBox>
 #include <QSocketNotifier>
+#include <QTimer>
 
 #include <cerrno>
 #include <csignal>
@@ -16,7 +18,9 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <sys/file.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 #include <sys/time.h>
 #include <sys/un.h>
 #include <unistd.h>
@@ -63,6 +67,34 @@ bool send_command(const std::string& command) {
     return ok;
 }
 
+// The instance lock: held for the whole life of the running instance and
+// dropped by the kernel when the process ends, so it never goes stale and two
+// starts at the same moment cannot both win (the ping alone let that happen).
+// Returns the lock fd, -2 when another instance holds it, -1 on error.
+int acquire_instance_lock() {
+    int fd = open((socket_path() + ".lock").c_str(), O_RDWR | O_CREAT | O_CLOEXEC, 0600);
+    if (fd < 0) return -1;
+    if (flock(fd, LOCK_EX | LOCK_NB) != 0) {
+        int error = errno;
+        close(fd);
+        return error == EWOULDBLOCK ? -2 : -1;
+    }
+    return fd;
+}
+
+// Identity of the socket file this instance created. Only that file is ever
+// removed again: an older instance quitting used to delete the socket of the
+// newer one, after which the hotkey (VoiceToText --toggle) found no app and
+// the next launch started a second tray icon.
+dev_t g_socket_dev = 0;
+ino_t g_socket_ino = 0;
+
+bool socket_file_is_ours() {
+    struct stat info = {};
+    return g_socket_ino != 0 && stat(socket_path().c_str(), &info) == 0 &&
+           info.st_dev == g_socket_dev && info.st_ino == g_socket_ino;
+}
+
 int open_server_socket() {
     sockaddr_un address;
     if (!fill_address(address)) return -1;
@@ -75,6 +107,11 @@ int open_server_socket() {
         listen(fd, 8) != 0) {
         close(fd);
         return -1;
+    }
+    struct stat info = {};
+    if (stat(address.sun_path, &info) == 0) {
+        g_socket_dev = info.st_dev;
+        g_socket_ino = info.st_ino;
     }
     return fd;
 }
@@ -187,9 +224,11 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    // Single-instance guard: another process already owns the socket, so
-    // terminate silently.
-    if (send_command("ping")) return 0;
+    // Single-instance guard: another process holds the lock (or, when the
+    // lock file cannot be opened, answers on the socket), so terminate silently.
+    int lock_fd = acquire_instance_lock();
+    if (lock_fd == -2) return 0;
+    if (lock_fd < 0 && send_command("ping")) return 0;
 
     int server_fd = open_server_socket();
     vtt::raise_own_cpu_weight();
@@ -207,16 +246,40 @@ int main(int argc, char** argv) {
         vtt::App app;
 
         QSocketNotifier* commands = nullptr;
-        if (server_fd >= 0) {
+        auto listen_for_commands = [&]() {
+            if (server_fd < 0) return;
             commands = new QSocketNotifier(server_fd, QSocketNotifier::Read, &qt_app);
             QObject::connect(commands, &QSocketNotifier::activated, &qt_app,
-                             [&app, server_fd]() {
+                             [&app, fd = server_fd]() {
                 std::string source;
-                std::string received = read_command(server_fd, source);
+                std::string received = read_command(fd, source);
                 if (!received.empty() && received != "ping") {
                     app.handle_command(received, source);
                 }
             });
+        };
+        listen_for_commands();
+
+        // The socket file can still vanish (removed by hand, by an old build
+        // quitting, or never created): put it back, or the hotkey goes dead
+        // while the app keeps running. Safe because this instance holds the lock.
+        if (lock_fd >= 0) {
+            auto* watchdog = new QTimer(&qt_app);
+            QObject::connect(watchdog, &QTimer::timeout, &qt_app, [&]() {
+                if (server_fd >= 0 && socket_file_is_ours()) return;
+                delete commands;
+                commands = nullptr;
+                if (server_fd >= 0) close(server_fd);
+                server_fd = open_server_socket();
+                static bool reported_failure = false;
+                if (server_fd >= 0 || !reported_failure) {
+                    vtt::vtlog("single instance: command socket was missing, %s",
+                               server_fd >= 0 ? "recreated" : "could not recreate it");
+                }
+                reported_failure = server_fd < 0;
+                listen_for_commands();
+            });
+            watchdog->start(3000);
         }
 
         // SIGINT/SIGTERM leave through the normal shutdown path, so the
@@ -248,7 +311,8 @@ int main(int argc, char** argv) {
 
     if (server_fd >= 0) {
         close(server_fd);
-        unlink(socket_path().c_str());
+        if (socket_file_is_ours()) unlink(socket_path().c_str());
     }
+    if (lock_fd >= 0) close(lock_fd);
     return result;
 }
