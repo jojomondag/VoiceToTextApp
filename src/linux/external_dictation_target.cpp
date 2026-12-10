@@ -1022,7 +1022,7 @@ struct ExternalDictationTarget::Impl {
             std::string reason;
             if (!keyboard_free(reason)) continue;
 
-            const bool written = write_text_as(parcel.text, parcel.terminal);
+            const bool written = write_text_as(parcel.text, parcel.terminal, parcel.window.xwayland);
             if (!written) continue; // tried again later
             {
                 std::lock_guard<std::mutex> lock(mutex);
@@ -1322,14 +1322,28 @@ struct ExternalDictationTarget::Impl {
     // chat message), and so is text with characters the keyboard layout lacks.
     bool write_text(const std::wstring& text) {
         bool in_terminal = false;
+        bool xwayland = false;
         {
             std::lock_guard<std::mutex> lock(mutex);
             in_terminal = target_is_terminal;
+            xwayland = target.xwayland;
         }
-        return write_text_as(text, in_terminal);
+        return write_text_as(text, in_terminal, xwayland);
     }
 
-    bool write_text_as(const std::wstring& text, bool terminal) {
+    // What XWayland types right: the keys that are the same on a US layout
+    // (see hyprland::Window::xwayland). Å, ä, ö, '?' and the like came out as
+    // '[', '\'', ';' and '_' in an X11 program (2026-12-10).
+    static bool same_on_us_layout(const std::wstring& text) {
+        for (const wchar_t c : text) {
+            const bool plain = (c >= L'a' && c <= L'z') || (c >= L'A' && c <= L'Z') ||
+                               (c >= L'0' && c <= L'9') || c == L' ' || c == L',' || c == L'.';
+            if (!plain) return false;
+        }
+        return true;
+    }
+
+    bool write_text_as(const std::wstring& text, bool terminal, bool xwayland = false) {
         if (terminal) {
             // Typed only, so that what is on the line is exactly what was
             // sent: a paste can be shown differently, and Enter would run it.
@@ -1337,7 +1351,8 @@ struct ExternalDictationTarget::Impl {
         }
 
         const std::string utf8 = to_utf8(text);
-        if (text.find(L'\n') == std::wstring::npos && wayland_input::can_type(utf8)) {
+        if (text.find(L'\n') == std::wstring::npos && wayland_input::can_type(utf8) &&
+            (!xwayland || same_on_us_layout(text))) {
             return wayland_input::type_text(utf8);
         }
 

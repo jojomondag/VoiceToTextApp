@@ -32,6 +32,10 @@ struct Window {
     long pid = 0;
     std::string window_class;     // lower case
     std::string title;
+    // An X11 program through XWayland. XWayland reads the keys this app types
+    // with a US layout instead of the virtual keyboard's own keymap, so only
+    // plain letters, digits, space, comma and full stop come out as typed.
+    bool xwayland = false;
 };
 
 // What decides whether keys typed now reach the focused window as typed.

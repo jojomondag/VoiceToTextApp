@@ -136,6 +136,7 @@ bool parse_window(const nlohmann::json& json, Window& window) {
     window.pid = json.value("pid", 0L);
     window.window_class = lower(json.value("class", std::string()));
     window.title = json.value("title", std::string());
+    window.xwayland = json.value("xwayland", false);
     return window.address != 0;
 }
 
